@@ -45,6 +45,13 @@
         }
     </koti-dropdown>
     
+    <button class="koti-btn with-indicator" id="backlinks-button" title="What links to this from elsewhere"
+            hx-get="@Url.Action("Backlinks", new { id = Model.Id, language = Model.Language })"
+            hx-target="#backlinks-container" hx-disabled-elt="this" hx-indicator="#backlinks-indicator">
+        <span id="backlinks-indicator" class="spinner htmx-indicator"></span>
+        <i class="bi bi-link-45deg"></i> Backlinks
+    </button>
+
     <span id="conflict-indicator"></span>
 
     <button class="koti-btn primary with-indicator" onclick="document.dispatchEvent(new CustomEvent('koti-content-editor:save'))" id="save-button">
@@ -146,5 +153,6 @@
 
 @* for dialogs which come with the response to saving *@
 <div id="save-dialog-container"></div>
+<div id="backlinks-container"></div>
 
 <textarea id="content-md-initial" style="position: fixed; width: 0; height: 0; visibility: hidden; pointer-events: none;">@Model.ContentMD</textarea>

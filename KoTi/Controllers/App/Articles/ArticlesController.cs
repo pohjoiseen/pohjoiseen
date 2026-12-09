@@ -1,5 +1,6 @@
 using Holvi;
 using Holvi.Models;
+using KoTi.Backlinks;
 using Koti.Controllers.App;
 using KoTi.ModelFactories;
 using KoTi.Revisions;
@@ -11,9 +12,12 @@ using Microsoft.AspNetCore.Mvc;
 namespace KoTi.Controllers.App.Articles;
 
 [Route("[controller]")]
-public class ArticlesController(ArticleViewModelFactory modelFactory, HolviDbContext dbContext, SuggestionService suggestionService, RevisionService revisionService)
-    : AbstractContentController<Article, ArticleViewModel, ArticleFormViewComponent>(modelFactory, suggestionService, revisionService)
+public class ArticlesController(ArticleViewModelFactory modelFactory, HolviDbContext dbContext, SuggestionService suggestionService, RevisionService revisionService,
+    BacklinkService backlinkService)
+    : AbstractContentController<Article, ArticleViewModel, ArticleFormViewComponent>(modelFactory, suggestionService, revisionService, backlinkService)
 {
+    protected override string Kind => Suggestion.Article;
+
     [HttpGet]
     public IActionResult Index()
     {
@@ -83,12 +87,12 @@ public class ArticlesController(ArticleViewModelFactory modelFactory, HolviDbCon
             return NotFound();
         }
         
+        var backlinks = await GetBacklinksAsync(id, BacklinksViewModel.Reasons.Deleted);
         await SuggestionService.RemoveForTargetAsync(Suggestion.Article, id);
         await RevisionRecorder.RemoveForTargetAsync(dbContext, Suggestion.Article, id);
         dbContext.Articles.Remove(article);
         await dbContext.SaveChangesAsync();
         
-        Response.Headers.Append("HX-Redirect", Url.Action("Index", new { language }));
-        return NoContent();
+        return Deleted(backlinks, language);
     }
 }

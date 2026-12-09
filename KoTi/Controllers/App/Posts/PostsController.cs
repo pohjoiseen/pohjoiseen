@@ -1,5 +1,6 @@
 using Holvi;
 using Holvi.Models;
+using KoTi.Backlinks;
 using Koti.Controllers.App;
 using KoTi.LiveJournal;
 using KoTi.ModelFactories;
@@ -13,9 +14,12 @@ using Microsoft.EntityFrameworkCore;
 namespace KoTi.Controllers.App.Posts;
 
 [Route("[controller]")]
-public class PostsController(PostViewModelFactory modelFactory, HolviDbContext dbContext, LJCrosspostFormatter ljFormatter, SuggestionService suggestionService, RevisionService revisionService)
-    : AbstractContentController<Post, PostViewModel, PostFormViewComponent>(modelFactory, suggestionService, revisionService)
+public class PostsController(PostViewModelFactory modelFactory, HolviDbContext dbContext, LJCrosspostFormatter ljFormatter, SuggestionService suggestionService, RevisionService revisionService,
+    BacklinkService backlinkService)
+    : AbstractContentController<Post, PostViewModel, PostFormViewComponent>(modelFactory, suggestionService, revisionService, backlinkService)
 {
+    protected override string Kind => Suggestion.Post;
+
     [HttpGet]
     public IActionResult Index()
     {
@@ -97,13 +101,13 @@ public class PostsController(PostViewModelFactory modelFactory, HolviDbContext d
             return NotFound();
         }
         
+        var backlinks = await GetBacklinksAsync(id, BacklinksViewModel.Reasons.Deleted);
         await SuggestionService.RemoveForTargetAsync(Suggestion.Post, id);
         await RevisionRecorder.RemoveForTargetAsync(dbContext, Suggestion.Post, id);
         dbContext.Posts.Remove(posts);
         await dbContext.SaveChangesAsync();
         
-        Response.Headers.Append("HX-Redirect", Url.Action("Index", new { language }));
-        return NoContent();
+        return Deleted(backlinks, language);
     }
 
     /// <summary>

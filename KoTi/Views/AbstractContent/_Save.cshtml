@@ -38,6 +38,13 @@
     </div>
 }
 
+@if (ViewData["Backlinks"] is KoTi.ViewModels.BacklinksViewModel backlinks)
+{
+    <div id="backlinks-container" hx-swap-oob="innerHTML">
+        <partial name="~/Views/AbstractContent/_Backlinks.cshtml" model="backlinks" />
+    </div>
+}
+
 @* plain input and not asp-for, so that the new version is used after saving and not the submitted one *@
 <input type="hidden" name="Version" value="@Model.Version" />
 @await Component.InvokeAsync((Type)ViewData["FormViewComponentType"]!, new { model = Model })

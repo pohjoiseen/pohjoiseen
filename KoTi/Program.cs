@@ -30,6 +30,7 @@ builder.Services.AddScoped<BookViewModelFactory>();
 builder.Services.AddScoped<LJCrosspostFormatter>();
 builder.Services.AddScoped<SuggestionService>();
 builder.Services.AddScoped<RevisionService>();
+builder.Services.AddScoped<KoTi.Backlinks.BacklinkService>();
 
 var app = builder.Build();
 

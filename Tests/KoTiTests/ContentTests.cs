@@ -250,6 +250,148 @@ public class ContentTests(KoTiFactory factory) : IClassFixture<KoTiFactory>
     }
 
     [Fact]
+    public async Task Backlinks()
+    {
+        // loaded by htmx into the page
+        async Task<AngleSharp.Dom.IDocument> Get(string url) =>
+            HttpClientExtensions.ParseHtml(await _htmx.GetStringAsync(url, Ct));
+
+        // post: from texts of other posts (in any language) and a geo point link
+        var doc = await Get($"/Posts/{TurkuId}/ru/Backlinks");
+        var dialog = doc.QuerySelector("#backlinks-dialog[data-open-on-load]")!;
+        Assert.False(dialog.HasAttribute("onclose"));
+        Assert.Contains($"Backlinks to Турку [post:{TurkuId}]", dialog.QuerySelector("h2")!.TextContent);
+        Assert.Contains("3 links in 2 places", System.Text.RegularExpressions.Regex.Replace(dialog.TextContent, @"\s+", " "));
+        Assert.Equal([$"post:{HelsinkiId}", $"post:{HelsinkiEnId}"],
+            dialog.QuerySelectorAll(".backlink").Select(b => $"{b.GetAttribute("data-kind")}:{b.GetAttribute("data-id")}").Order());
+        var helsinki = dialog.QuerySelector($".backlink[data-id='{HelsinkiId}']")!;
+        Assert.Equal($"/Posts/{HelsinkiId}/ru/", helsinki.QuerySelector("h3 a[target=_blank]")!.GetAttribute("href"));
+        Assert.Contains("ru; 2020-05-01", helsinki.QuerySelector("h3")!.TextContent);
+        var occurrences = helsinki.QuerySelectorAll("li");
+        Assert.Equal(2, occurrences.Length);
+        Assert.Contains("Text: Хельсинки основан в 1550 году -- это [Турку](post:2) был столицей раньше.", occurrences[0].TextContent);
+        Assert.Equal("post:2", occurrences[0].QuerySelector("mark")!.TextContent);
+        Assert.Contains("Geo point «Сенатская площадь», link: Турку post:2", occurrences[1].TextContent);
+
+        // article: from a post and a redirect
+        doc = await Get($"/Articles/{AboutId}/ru/Backlinks");
+        Assert.Equal([$"post:{HelsinkiId}", "redirect:"],
+            doc.QuerySelectorAll(".backlink").Select(b => $"{b.GetAttribute("data-kind")}:{(b.GetAttribute("data-kind") == "redirect" ? "" : b.GetAttribute("data-id"))}"));
+        Assert.Contains("Redirect: /old/about/", doc.QuerySelector(".backlink[data-kind=redirect]")!.TextContent);
+
+        // anchors are a part of the link, a longer id is another link, link to itself does not count
+        int id;
+        await using (var db = factory.OpenDb())
+        {
+            var post = new Post
+            {
+                Name = "linking", Title = "Ссылки", Language = "ru", Date = new DateOnly(2017, 1, 1), Draft = true,
+                ContentMD = $"[раз](post:{DraftPostId}0)\n\n<a href=\"post:{DraftPostId}#место\">два</a> и [книга](book:{LaplandBookId})",
+                Description = $"Про [черновик](post:{DraftPostId})"
+            };
+            db.Posts.Add(post);
+            await db.SaveChangesAsync(Ct);
+            id = post.Id;
+            post.ContentMD += $" [сам](post:{id})";
+            await db.SaveChangesAsync(Ct);
+        }
+
+        doc = await Get($"/Posts/{DraftPostId}/ru/Backlinks");
+        var backlink = Assert.Single(doc.QuerySelectorAll(".backlink"));
+        Assert.Contains("; Draft]", backlink.QuerySelector("h3")!.TextContent);
+        Assert.Equal([$"post:{DraftPostId}#место", $"post:{DraftPostId}"], backlink.QuerySelectorAll("mark").Select(m => m.TextContent));
+        Assert.StartsWith("Text: <a href=\"post:", backlink.QuerySelector("li")!.TextContent);  // context does not leave the paragraph
+        doc = await Get($"/Books/{LaplandBookId}/ru/Backlinks");
+        Assert.Equal(id.ToString(), Assert.Single(doc.QuerySelectorAll(".backlink")).GetAttribute("data-id"));
+        doc = await Get($"/Posts/{id}/ru/Backlinks");
+        Assert.Empty(doc.QuerySelectorAll(".backlink"));
+        Assert.Contains("Nothing links to this post", doc.Body!.TextContent);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/Posts/99999/ru/Backlinks", Ct)).StatusCode);
+
+        await using (var db = factory.OpenDb())
+        {
+            db.Posts.RemoveRange(db.Posts.Where(p => p.Id == id));
+            await db.SaveChangesAsync(Ct);
+        }
+    }
+
+    [Theory]
+    [InlineData("Posts")]
+    [InlineData("Articles")]
+    [InlineData("Books")]
+    public async Task BacklinksAreShownOnMovingToDraftsAndDeleting(string kind)
+    {
+        int id, lonelyId, linkingId;
+        var link = kind.ToLower().TrimEnd('s');
+        await using (var db = factory.OpenDb())
+        {
+            object[] entities = kind switch
+            {
+                "Posts" => [.. new[] { "linked", "lonely" }.Select(n => new Post { Name = n, Title = "Цель", Language = "ru", Date = new DateOnly(2016, 1, 1) })],
+                "Articles" => [.. new[] { "linked", "lonely" }.Select(n => new Article { Name = n, Title = "Цель", Language = "ru" })],
+                _ => [.. new[] { "linked", "lonely" }.Select(n => new Book { Name = n, Title = "Цель", Language = "ru" })]
+            };
+            db.AddRange(entities);
+            await db.SaveChangesAsync(Ct);
+            (id, lonelyId) = (((IContentEntity)entities[0]).Id, ((IContentEntity)entities[1]).Id);
+            var linking = new Post
+            {
+                Name = "linking-" + link, Title = "Ссылается", Language = "ru", Date = new DateOnly(2016, 1, 2),
+                ContentMD = $"Смотри [сюда]({link}:{id})."
+            };
+            db.Posts.Add(linking);
+            await db.SaveChangesAsync(Ct);
+            linkingId = linking.Id;
+        }
+
+        async Task<AngleSharp.Dom.IDocument> Save(int entityId, bool draft, int version)
+        {
+            var response = await _htmx.PutAsync($"/{kind}/{entityId}/ru", Form(("Name", entityId == id ? "linked" : "lonely"), ("Date", "2016-01-01"),
+                ("Title", "Цель"), ("Language", "ru"), ("Draft", draft.ToString()), ("Version", version.ToString())), Ct);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return HttpClientExtensions.ParseHtml(await response.Content.ReadAsStringAsync(Ct));
+        }
+
+        // stays published: nothing
+        var doc = await Save(id, false, 0);
+        Assert.Null(doc.QuerySelector("#backlinks-dialog"));
+        // to drafts: backlinks come out of band
+        doc = await Save(id, true, 1);
+        var dialog = doc.QuerySelector("#backlinks-container[hx-swap-oob] #backlinks-dialog[data-open-on-load]")!;
+        Assert.Contains("was published and is a draft now", dialog.TextContent);
+        Assert.Equal(linkingId.ToString(), Assert.Single(dialog.QuerySelectorAll(".backlink")).GetAttribute("data-id"));
+        Assert.Contains($"Смотри [сюда]({link}:{id}).", dialog.TextContent);
+        // was a draft already: nothing
+        doc = await Save(id, true, 2);
+        Assert.Null(doc.QuerySelector("#backlinks-dialog"));
+        // to drafts with nothing linking to it: nothing either
+        doc = await Save(lonelyId, true, 0);
+        Assert.Null(doc.QuerySelector("#backlinks-dialog"));
+
+        // deleting: straight to the list if nothing links to it
+        var response = await _htmx.DeleteAsync($"/{kind}/{lonelyId}/ru", Ct);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal($"/{kind}/ru/", response.Headers.GetValues("HX-Redirect").Single());
+        // otherwise backlinks first, to the list on closing them
+        response = await _htmx.DeleteAsync($"/{kind}/{id}/ru", Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(response.Headers.Contains("HX-Redirect"));
+        Assert.Equal("#backlinks-container", response.Headers.GetValues("HX-Retarget").Single());
+        Assert.Equal("innerHTML", response.Headers.GetValues("HX-Reswap").Single());
+        dialog = HttpClientExtensions.ParseHtml(await response.Content.ReadAsStringAsync(Ct)).QuerySelector("#backlinks-dialog")!;
+        Assert.Equal($"location.href = '/{kind}/ru/'", dialog.GetAttribute("onclose"));
+        Assert.Contains("has been deleted", dialog.TextContent);
+        Assert.Equal(linkingId.ToString(), Assert.Single(dialog.QuerySelectorAll(".backlink")).GetAttribute("data-id"));
+
+        await using (var db = factory.OpenDb())
+        {
+            db.Posts.RemoveRange(db.Posts.Where(p => p.Id == linkingId));
+            await db.SaveChangesAsync(Ct);
+        }
+    }
+
+    [Fact]
     public async Task SaveWithValidationErrors()
     {
         var response = await _htmx.PutAsync($"/Posts/{TurkuId}/ru", Form(("Name", "turku"), ("Title", "Турку"),

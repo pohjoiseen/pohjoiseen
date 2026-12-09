@@ -114,6 +114,54 @@ public class KoTiBrowserTests(BrowserFixture browser, KoTiLiveFactory factory) :
     }
 
     [Fact]
+    public async Task BacklinksOnRequestAndOnMovingToDrafts()
+    {
+        int id;
+        await using (var db = factory.OpenDb())
+        {
+            var post = new Post { Name = "to-drafts", Title = "В черновики", Language = "ru", Date = new DateOnly(2018, 2, 4), ContentMD = "Текст" };
+            db.Posts.Add(post);
+            await db.SaveChangesAsync(Ct);
+            id = post.Id;
+            db.Posts.Add(new Post { Name = "links-to-drafts", Title = "Со ссылкой", Language = "ru", Date = new DateOnly(2018, 2, 5), ContentMD = $"Вот [ссылка](post:{id})." });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        await using var t = await OpenAsync($"/Posts/{id}/ru/");
+        var page = t.Page;
+        await Expect(page.Locator(".monaco-editor .view-lines")).ToContainTextAsync("Текст");
+
+        // with the button
+        var dialog = page.Locator("#backlinks-dialog");
+        await page.Locator("#backlinks-button").ClickAsync();
+        await Expect(dialog).ToBeVisibleAsync();
+        await Expect(dialog.Locator(".backlink h3 a")).ToHaveTextAsync("Со ссылкой");
+        await Expect(dialog.Locator(".backlink mark")).ToHaveTextAsync($"post:{id}");
+        await Expect(dialog.Locator(".alert")).ToHaveCountAsync(0);
+        await dialog.Locator(".cancel-btn").ClickAsync();
+        await Expect(dialog).ToBeHiddenAsync();
+
+        // by itself after saving as a draft
+        await page.Locator("#content-form input#draft").CheckAsync();
+        await page.Locator("#save-button").ClickAsync();
+        await Expect(dialog).ToBeVisibleAsync();
+        await Expect(dialog.Locator(".alert")).ToContainTextAsync("is a draft now");
+        await Expect(dialog.Locator(".backlink h3 a")).ToHaveTextAsync("Со ссылкой");
+        await dialog.Locator(".cancel-btn").ClickAsync();
+        await Expect(dialog).ToBeHiddenAsync();
+
+        // deleting: backlinks again, then to the list
+        page.Dialog += async (_, prompt) => await prompt.AcceptAsync("yes, please");
+        await page.Locator("#content-form button.danger").ClickAsync();
+        await Expect(dialog).ToBeVisibleAsync();
+        await Expect(dialog.Locator(".alert")).ToContainTextAsync("has been deleted");
+        await dialog.Locator(".cancel-btn").ClickAsync();
+        await page.WaitForURLAsync("**/Posts/ru/");
+
+        Assert.Empty(t.Errors);
+    }
+
+    [Fact]
     public async Task SaveConflictKeepsEditorUsable()
     {
         int id;

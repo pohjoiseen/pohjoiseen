@@ -1,0 +1,80 @@
+@using Holvi.Models
+@using KoTi.ViewModels
+@model KoTi.ViewModels.BacklinksViewModel
+
+@{
+    var link = $"{Model.Kind}:{Model.Id}";
+    var total = Model.Backlinks.Sum(b => b.Occurrences.Count);
+}
+
+@* opened by common.ts as soon as it gets into the page *@
+<dialog id="backlinks-dialog" class="backlinks-dialog" data-open-on-load
+        onclose="@(Model.CloseUrl is null ? null : $"location.href = '{Model.CloseUrl}'")">
+    <header>
+        <h2>Backlinks to @(String.IsNullOrWhiteSpace(Model.Title) ? "Untitled" : Model.Title) [@link]</h2>
+        <nav>
+            <button type="button" class="koti-btn cancel-btn" onclick="this.closest('dialog').close()">Close</button>
+        </nav>
+    </header>
+    <div class="backlinks">
+        @if (Model.Reason == BacklinksViewModel.Reasons.MovedToDrafts)
+        {
+            <div class="alert mb">
+                <div>This @Model.Kind was published and is a draft now.  Links to it from elsewhere will be broken
+                    on the website after the next publish, they likely need to be changed or removed:</div>
+            </div>
+        }
+        else if (Model.Reason == BacklinksViewModel.Reasons.Deleted)
+        {
+            <div class="alert mb">
+                <div>This @Model.Kind has been deleted.  Links to it from elsewhere are broken now,
+                    they likely need to be changed or removed:</div>
+            </div>
+        }
+        else if (total == 0)
+        {
+            <p class="muted">Nothing links to this @Model.Kind.</p>
+        }
+        else
+        {
+            <p class="muted">@total @(total == 1 ? "link" : "links") in @Model.Backlinks.Count
+                @(Model.Backlinks.Count == 1 ? "place" : "places").  All of them open in a new tab.</p>
+        }
+
+        @foreach (var backlink in Model.Backlinks)
+        {
+            <section class="backlink" data-kind="@backlink.Kind" data-id="@backlink.Id">
+                <h3>
+                    @if (backlink.Kind == "redirect")
+                    {
+                        @:Redirect: <a href="@Url.Action("Index", "Redirects")" target="_blank">@backlink.Title</a>
+                    }
+                    else
+                    {
+                        var (label, controller) = backlink.Kind switch
+                        {
+                            Suggestion.Post => ("Post", "Posts"),
+                            Suggestion.Article => ("Article", "Articles"),
+                            _ => ("Book", "Books")
+                        };
+                        @:@label:
+                        <a href="@Url.Action("Edit", controller, new { id = backlink.Id, language = backlink.Language })"
+                           target="_blank">@(String.IsNullOrWhiteSpace(backlink.Title) ? "Untitled" : backlink.Title)</a>
+                        <span class="muted">
+                            [@backlink.Kind:@backlink.Id; @backlink.Language@(backlink.Date is null ? "" : $"; {backlink.Date:yyyy-MM-dd}")@(backlink.Draft ? "; Draft" : "")]
+                        </span>
+                    }
+                </h3>
+                @if (backlink.Kind != "redirect")
+                {
+                    <ul>
+                        @foreach (var occurrence in backlink.Occurrences)
+                        {
+                            <li><span class="muted">@occurrence.Where:</span> @occurrence.Before<mark>@occurrence.Link</mark>@occurrence.After</li>
+                        }
+                    </ul>
+                }
+            </section>
+        }
+    </div>
+</dialog>
