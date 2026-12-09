@@ -71,6 +71,49 @@ public class KoTiBrowserTests(BrowserFixture browser, KoTiLiveFactory factory) :
     }
 
     [Fact]
+    public async Task RenamePublishedPostAndCreateRedirect()
+    {
+        int id;
+        await using (var db = factory.OpenDb())
+        {
+            var post = new Post { Name = "translit", Title = "Переименование", Language = "ru", Date = new DateOnly(2018, 2, 3), ContentMD = "Текст" };
+            db.Posts.Add(post);
+            await db.SaveChangesAsync(Ct);
+            id = post.Id;
+        }
+
+        await using var t = await OpenAsync($"/Posts/{id}/ru/");
+        var page = t.Page;
+        await Expect(page.Locator(".monaco-editor .view-lines")).ToContainTextAsync("Текст");
+        await page.Locator("#content-form input#name").FillAsync("proper-name");
+        // saved from another tab than the one with the form
+        await page.Locator("label[for='topleveltab-History']").ClickAsync();
+        await page.Locator("#save-button").ClickAsync();
+
+        var dialog = page.Locator("#url-changed-dialog");
+        await Expect(dialog).ToBeVisibleAsync();
+        await Expect(dialog.Locator(".url-changed-from")).ToHaveTextAsync("/ru/2018/02/03/translit/");
+        await Expect(dialog.Locator(".url-changed-to")).ToHaveTextAsync("/ru/2018/02/03/proper-name/");
+        await dialog.Locator("#url-changed-create-button").ClickAsync();
+        await Expect(dialog.Locator("h2")).ToHaveTextAsync("Redirect created");
+        await dialog.Locator(".cancel-btn").ClickAsync();
+        await Expect(dialog).ToBeHiddenAsync();
+
+        await using (var db = factory.OpenDb())
+        {
+            Assert.Equal($"post:{id}", (await db.Redirects.SingleAsync(r => r.UrlFrom == "/ru/2018/02/03/translit/", Ct)).UrlTo);
+        }
+
+        // another save does not ask again
+        var response = await page.RunAndWaitForResponseAsync(() => page.Locator("#save-button").ClickAsync(),
+            r => r.Request.Method == "PUT");
+        Assert.Equal(200, response.Status);
+        await Expect(dialog).ToBeHiddenAsync();
+
+        Assert.Empty(t.Errors);
+    }
+
+    [Fact]
     public async Task SaveConflictKeepsEditorUsable()
     {
         int id;

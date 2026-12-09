@@ -924,6 +924,14 @@
     }
   }
 
+  .url-changed-dialog {
+    max-width: 700px;
+
+    & code {
+      word-break: break-all;
+    }
+  }
+
   .lj-crosspost-dialog {
     width: 90vw;
     height: 90vh;

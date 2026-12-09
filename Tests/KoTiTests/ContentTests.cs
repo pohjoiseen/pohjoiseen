@@ -160,6 +160,96 @@ public class ContentTests(KoTiFactory factory) : IClassFixture<KoTiFactory>
     }
 
     [Fact]
+    public async Task ChangingUrlOfPublishedPostOffersRedirect()
+    {
+        int id, bookPostId;
+        await using (var db = factory.OpenDb())
+        {
+            var post = new Post { Name = "staroe-nazvanie", Title = "Пост", Language = "ru", Date = new DateOnly(2019, 3, 4) };
+            var bookPost = new Post { Name = "in-book", Title = "В книге", Language = "ru", Date = new DateOnly(2019, 3, 5), BookId = LaplandBookId };
+            db.Posts.AddRange(post, bookPost);
+            await db.SaveChangesAsync(Ct);
+            (id, bookPostId) = (post.Id, bookPost.Id);
+        }
+
+        var versions = new Dictionary<int, int> { [id] = 0, [bookPostId] = 0 };
+        async Task<AngleSharp.Dom.IDocument> Save(int postId, string name, string date, bool draft = false, int? bookId = null)
+        {
+            var response = await _htmx.PutAsync($"/Posts/{postId}/ru", Form(("Name", name), ("Date", date), ("Title", "Пост"),
+                ("Language", "ru"), ("Draft", draft.ToString()), ("BookId", bookId?.ToString() ?? ""),
+                ("Version", (versions[postId]++).ToString())), Ct);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return HttpClientExtensions.ParseHtml(await response.Content.ReadAsStringAsync(Ct));
+        }
+        Task<HttpResponseMessage> CreateRedirect(int postId, string from) =>
+            _htmx.PostAsync($"/Posts/{postId}/ru/Redirect", Form(("urlFrom", from)), Ct);
+
+        // nothing about URL changed, no offer
+        var doc = await Save(id, "staroe-nazvanie", "2019-03-04");
+        Assert.Null(doc.QuerySelector("#url-changed-dialog"));
+
+        // new name: dialog comes out of band, with both URLs
+        doc = await Save(id, "new-name", "2019-03-04");
+        var dialog = doc.QuerySelector("#save-dialog-container[hx-swap-oob] #url-changed-dialog[data-open-on-load]")!;
+        Assert.Equal("/ru/2019/03/04/staroe-nazvanie/", dialog.QuerySelector(".url-changed-from")!.TextContent);
+        Assert.Equal("/ru/2019/03/04/new-name/", dialog.QuerySelector(".url-changed-to")!.TextContent);
+        var button = dialog.QuerySelector("#url-changed-create-button")!;
+        Assert.Equal($"/Posts/{id}/ru/Redirect/", button.GetAttribute("hx-post"));
+        Assert.Equal("{\"urlFrom\":\"/ru/2019/03/04/staroe-nazvanie/\"}", button.GetAttribute("hx-vals"));
+
+        // accepted
+        var response = await CreateRedirect(id, "/ru/2019/03/04/staroe-nazvanie/");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("Redirect created", await response.Content.ReadAsStringAsync(Ct));
+        await using (var db = factory.OpenDb())
+        {
+            Assert.Equal($"post:{id}", (await db.Redirects.SingleAsync(r => r.UrlFrom == "/ru/2019/03/04/staroe-nazvanie/", Ct)).UrlTo);
+        }
+        // not twice, and not from where the post is
+        response = await CreateRedirect(id, "/ru/2019/03/04/staroe-nazvanie");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("already exists", await response.Content.ReadAsStringAsync(Ct));
+        response = await CreateRedirect(id, "/ru/2019/03/04/new-name");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("no redirect is needed", await response.Content.ReadAsStringAsync(Ct));
+
+        // new date is a new URL too; the first redirect still leads to the post
+        doc = await Save(id, "new-name", "2019-03-06");
+        Assert.Equal("/ru/2019/03/04/new-name/", doc.QuerySelector(".url-changed-from")!.TextContent);
+        (await CreateRedirect(id, "/ru/2019/03/04/new-name/")).EnsureSuccessStatusCode();
+
+        // back to the very first URL: the redirect from it would lead to itself and is removed, the other one stays
+        doc = await Save(id, "staroe-nazvanie", "2019-03-04");
+        Assert.Equal("/ru/2019/03/06/new-name/", doc.QuerySelector(".url-changed-from")!.TextContent);
+        await using (var db = factory.OpenDb())
+        {
+            Assert.Equal(["/ru/2019/03/04/new-name/"],
+                await db.Redirects.Where(r => r.UrlTo == $"post:{id}").Select(r => r.UrlFrom).ToListAsync(Ct));
+        }
+
+        // made a draft together with the change: was published, still offered
+        doc = await Save(id, "draft-name", "2019-03-04", draft: true);
+        Assert.NotNull(doc.QuerySelector("#url-changed-dialog"));
+        // but nothing for a post which was a draft
+        doc = await Save(id, "draft-name-2", "2019-03-07", draft: true);
+        Assert.Null(doc.QuerySelector("#url-changed-dialog"));
+
+        // URL in a book has no date, only name or book matter
+        doc = await Save(bookPostId, "in-book", "2019-04-01", bookId: LaplandBookId);
+        Assert.Null(doc.QuerySelector("#url-changed-dialog"));
+        doc = await Save(bookPostId, "in-book", "2019-04-01");
+        Assert.Equal("/ru/lapland/in-book/", doc.QuerySelector(".url-changed-from")!.TextContent);
+        Assert.Equal("/ru/2019/04/01/in-book/", doc.QuerySelector(".url-changed-to")!.TextContent);
+
+        await using (var db = factory.OpenDb())
+        {
+            db.Redirects.RemoveRange(db.Redirects.Where(r => r.UrlTo == $"post:{id}"));
+            db.Posts.RemoveRange(db.Posts.Where(p => p.Id == id || p.Id == bookPostId));
+            await db.SaveChangesAsync(Ct);
+        }
+    }
+
+    [Fact]
     public async Task SaveWithValidationErrors()
     {
         var response = await _htmx.PutAsync($"/Posts/{TurkuId}/ru", Form(("Name", "turku"), ("Title", "Турку"),

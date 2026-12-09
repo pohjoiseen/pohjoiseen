@@ -1,0 +1,46 @@
+@model KoTi.ViewModels.Posts.UrlChangedViewModel
+
+@* opened by common.ts as soon as it gets into the page *@
+<dialog id="url-changed-dialog" class="url-changed-dialog" data-open-on-load>
+    <header>
+        <h2>@(Model.Created ? "Redirect created" : "URL of the post changed")</h2>
+        <nav>
+            @if (!Model.Created && Model.Error is null)
+            {
+                <button type="button" class="koti-btn primary with-indicator" id="url-changed-create-button"
+                        hx-post hx-controller="Posts" hx-action="CreateRedirect" hx-route-id="@Model.Id" hx-route-language="@Model.Language"
+                        hx-vals="@System.Text.Json.JsonSerializer.Serialize(new { urlFrom = Model.UrlFrom })" hx-params="urlFrom"
+                        hx-target="closest dialog" hx-swap="outerHTML"
+                        hx-disabled-elt="this" hx-indicator="#url-changed-indicator">
+                    <span id="url-changed-indicator" class="spinner htmx-indicator"></span>
+                    <i class="bi bi-signpost-split"></i> Create redirect
+                </button>
+            }
+            <button type="button" class="koti-btn cancel-btn"
+                    onclick="this.closest('dialog').close()">@(Model.Created || Model.Error is not null ? "Close" : "No redirect")</button>
+        </nav>
+    </header>
+    <div class="formbox">
+        @if (Model.Error is not null)
+        {
+            <div class="alert">Redirect not created: @Model.Error</div>
+        }
+        <div>
+            @if (Model.Created)
+            {
+                <text>The old URL now redirects to the post, wherever it is:</text>
+            }
+            else
+            {
+                <text>This post is published, so its old URL may be linked from other sites.  Links from other posts
+                    and articles of the blog are not affected.  Create a redirect from the old URL to the post?</text>
+            }
+        </div>
+        <div><b>Old:</b> <code class="url-changed-from">@Model.UrlFrom</code></div>
+        <div><b>New:</b> <code class="url-changed-to">@Model.UrlTo</code></div>
+        @if (Model.Created)
+        {
+            <div>It goes live with the next publish.  <a href="@Url.Action("Index", "Redirects")" target="_blank">All redirects</a></div>
+        }
+    </div>
+</dialog>

@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace KoTi.ModelFactories;
 
-public class PostViewModelFactory(HolviDbContext dbContext) : IContentViewModelFactory<PostViewModel, Post>
+public class PostViewModelFactory(HolviDbContext dbContext, Fennica3.Helpers helpers) : IContentViewModelFactory<PostViewModel, Post>
 {
     public async Task<IDictionary<string, int>> GetAllLanguagesAsync(int id)
     {
@@ -79,7 +79,10 @@ public class PostViewModelFactory(HolviDbContext dbContext) : IContentViewModelF
         {
             return null;
         }
-        
+
+        var wasPublished = !entity.Draft;
+        var oldUrl = await GetUrlAsync(entity);
+
         entity.Name = model.Name;
         entity.Date = model.Date;
         entity.Title = model.Title;
@@ -99,8 +102,44 @@ public class PostViewModelFactory(HolviDbContext dbContext) : IContentViewModelF
         entity.BookId = model.BookId;
         entity.Draft = model.Draft;
         entity.Mini = model.Mini;
+
+        var newUrl = await GetUrlAsync(entity);
+        if (newUrl != oldUrl)
+        {
+            // moved back to an earlier URL: the redirect from it to this post would now redirect to itself
+            var newUrlNoSlash = newUrl.TrimEnd('/');
+            var target = $"post:{id}";
+            dbContext.Redirects.RemoveRange(await dbContext.Redirects
+                .Where(r => (r.UrlFrom == newUrlNoSlash || r.UrlFrom == newUrlNoSlash + "/") &&
+                            (r.UrlTo == target || r.UrlTo.StartsWith(target + "#")))
+                .ToListAsync());
+        }
+
         await dbContext.SaveVersionedAsync(entity, model.Version);
+
+        // old URL of a published post is likely linked from somewhere, the page offers to redirect from it
+        if (newUrl != oldUrl && wasPublished)
+        {
+            model.UrlChangedFrom = oldUrl;
+            model.UrlChangedTo = newUrl;
+        }
         return entity;
+    }
+
+    /// <summary>
+    /// Path of the post on the website, as it is with the current (possibly not yet saved) values.
+    /// </summary>
+    public async Task<string> GetUrlAsync(Post post)
+    {
+        // not the entity itself: its Book is not necessarily loaded and is not updated yet after changing BookId
+        return helpers.PostLink(new Post
+        {
+            Language = post.Language,
+            Name = post.Name,
+            Date = post.Date,
+            BookId = post.BookId,
+            Book = post.BookId is null ? null : await dbContext.Books.FindAsync(post.BookId)
+        });
     }
     
     public async Task<int> CopyToLanguageAsync(int id, string language, string targetLanguage)

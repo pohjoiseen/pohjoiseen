@@ -138,3 +138,12 @@
     </koti-tab>
 
 </koti-tabs>
+
+@if (Model.UrlChangedFrom is not null)
+{
+    @* the form is inside a tab which is not necessarily the open one *@
+    <div id="save-dialog-container" hx-swap-oob="innerHTML">
+        <partial name="~/Views/Posts/_UrlChanged.cshtml" model="@(new KoTi.ViewModels.Posts.UrlChangedViewModel
+                 { Id = Model.Id, Language = Model.Language, UrlFrom = Model.UrlChangedFrom, UrlTo = Model.UrlChangedTo! })" />
+    </div>
+}

@@ -43,6 +43,10 @@ function handleElements(rootEl: HTMLElement, selector: string, callback: (el: El
 
 htmx.onLoad((el) => {
     handleElements(el as HTMLElement, '.list[data-remember-state]', saveAndRestoreListState);
+    // dialogs which are to be shown as soon as they arrive, wherever they are swapped in
+    handleElements(el as HTMLElement, 'dialog[data-open-on-load]', (dialogEl) => {
+        if (!(dialogEl as HTMLDialogElement).open) (dialogEl as HTMLDialogElement).showModal();
+    });
 });
 
 // history snapshots are innerHTML, which has value attributes, not what has been typed since; matters for

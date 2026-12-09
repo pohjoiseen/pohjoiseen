@@ -8,6 +8,7 @@ using KoTi.Suggestions;
 using KoTi.ViewModels;
 using KoTi.ViewModels.Posts;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace KoTi.Controllers.App.Posts;
 
@@ -103,6 +104,50 @@ public class PostsController(PostViewModelFactory modelFactory, HolviDbContext d
         
         Response.Headers.Append("HX-Redirect", Url.Action("Index", new { language }));
         return NoContent();
+    }
+
+    /// <summary>
+    /// Redirect from an earlier URL of the post, offered after a save which changed the URL.
+    /// </summary>
+    [HttpPost("{id:int}/{language}/Redirect")]
+    public async Task<IActionResult> CreateRedirect(int id, string language, [FromForm] string? urlFrom)
+    {
+        var post = await dbContext.Posts.FindAsync(id);
+        if (post is null || post.Language != language)
+        {
+            return NotFound();
+        }
+
+        urlFrom = urlFrom?.Trim() ?? "";
+        var urlTo = await modelFactory.GetUrlAsync(post);
+        var model = new UrlChangedViewModel { Id = id, Language = language, UrlFrom = urlFrom, UrlTo = urlTo };
+
+        // Fennica3 disregards trailing slash when looking up redirects
+        var urlFromNoSlash = urlFrom.TrimEnd('/');
+        if (!urlFrom.StartsWith('/'))
+        {
+            model.Error = "Source must be a path starting with /";
+        }
+        else if (urlFromNoSlash == urlTo.TrimEnd('/'))
+        {
+            model.Error = "The post is at this URL again, no redirect is needed";
+        }
+        else if (await dbContext.Redirects.AnyAsync(r => r.UrlFrom == urlFromNoSlash || r.UrlFrom == urlFromNoSlash + "/"))
+        {
+            model.Error = "A redirect from this URL already exists";
+        }
+        else
+        {
+            dbContext.Redirects.Add(new Redirect { UrlFrom = urlFrom, UrlTo = $"post:{id}" });
+            await dbContext.SaveChangesAsync();
+            model.Created = true;
+        }
+
+        if (model.Error is not null)
+        {
+            Response.StatusCode = StatusCodes.Status400BadRequest;
+        }
+        return View("_UrlChanged", model);
     }
 
     [HttpGet("{id:int}/{language}/LJ")]
