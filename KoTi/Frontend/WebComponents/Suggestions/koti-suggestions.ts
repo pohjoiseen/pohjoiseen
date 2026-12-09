@@ -57,6 +57,8 @@ export default class SuggestionsElement extends HTMLElement {
         }
         if (!this.#cards.length) return;
 
+        this.querySelector('.suggestions-decline-all')!.addEventListener('click', () => this.declineAll());
+
         // the editor is created by another component, possibly after this one
         setTimeout(() => {
             let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -145,15 +147,36 @@ export default class SuggestionsElement extends HTMLElement {
         const buttons = card.el.querySelectorAll<HTMLButtonElement>('button');
         buttons.forEach(b => b.disabled = true);
         try {
-            const response = await fetch(`/api/Suggestions/${card.id}/status`, {
-                method: 'PUT',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({status: declined ? 'declined' : 'pending'})
-            });
-            if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
-            card.state = declined ? 'declined' : 'pending';
+            await this.saveDeclined(card, declined);
         } catch (e) {
             alert(`Could not ${declined ? 'decline' : 'restore'} the suggestion: ${e}`);
+        }
+        buttons.forEach(b => b.disabled = false);
+        this.refresh();
+    }
+
+    async saveDeclined(card: Card, declined: boolean) {
+        const response = await fetch(`/api/Suggestions/${card.id}/status`, {
+            method: 'PUT',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({status: declined ? 'declined' : 'pending'})
+        });
+        if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+        card.state = declined ? 'declined' : 'pending';
+    }
+
+    // everything not dealt with yet, incl. those which do not apply; accepted ones stay.  Each can still be undone
+    async declineAll() {
+        const cards = this.#cards.filter(c => c.state === 'pending');
+        if (!cards.length || !confirm(`Decline all ${cards.length} pending suggestions?`)) return;
+        const buttons = this.querySelectorAll<HTMLButtonElement>('button');
+        buttons.forEach(b => b.disabled = true);
+        try {
+            for (const card of cards) {
+                await this.saveDeclined(card, true);
+            }
+        } catch (e) {
+            alert(`Could not decline all suggestions: ${e}`);
         }
         buttons.forEach(b => b.disabled = false);
         this.refresh();
@@ -185,6 +208,8 @@ export default class SuggestionsElement extends HTMLElement {
             (el.querySelector('.suggestion-decline') as HTMLButtonElement).hidden = state !== 'pending';
             (el.querySelector('.suggestion-undo') as HTMLButtonElement).hidden = state !== 'accepted' && state !== 'declined';
         }
+
+        (this.querySelector('.suggestions-decline-all') as HTMLButtonElement).hidden = !this.#cards.some(c => c.state === 'pending');
 
         // number of those still to be dealt with in the tab header
         const labelEl = document.querySelector(`label[for="${this.getAttribute('tab-label-for')}"]`);

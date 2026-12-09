@@ -221,6 +221,115 @@ public class KoTiBrowserTests(BrowserFixture browser, KoTiLiveFactory factory) :
     }
 
     [Fact]
+    public async Task CtrlSSavesFromFormFieldInAnyKeyboardLayout()
+    {
+        int id;
+        await using (var db = factory.OpenDb())
+        {
+            var post = new Post { Name = "ctrl-s", Title = "Сохранение", Language = "ru", Date = new DateOnly(2018, 3, 1), Draft = true, ContentMD = "Текст" };
+            db.Posts.Add(post);
+            await db.SaveChangesAsync(Ct);
+            id = post.Id;
+        }
+
+        await using var t = await OpenAsync($"/Posts/{id}/ru/");
+        var page = t.Page;
+        await Expect(page.Locator(".monaco-editor .view-lines")).ToContainTextAsync("Текст");
+
+        // Latin layout, in a text field
+        var title = page.Locator("#content-form input#title");
+        await title.FillAsync("Раз");
+        var response = await page.RunAndWaitForResponseAsync(() => page.Keyboard.PressAsync("Control+s"), r => r.Request.Method == "PUT");
+        Assert.Equal(200, response.Status);
+
+        // Russian layout, in a textarea: same physical key gives another letter.  Not left to the browser
+        var description = page.Locator("#content-form textarea#description");
+        await description.FillAsync("Два");
+        response = await page.RunAndWaitForResponseAsync(async () => Assert.True(await description.EvaluateAsync<bool>(
+                "el => !el.dispatchEvent(new KeyboardEvent('keydown', {key: 'ы', code: 'KeyS', ctrlKey: true, bubbles: true, cancelable: true}))")),
+            r => r.Request.Method == "PUT");
+        Assert.Equal(200, response.Status);
+
+        await using (var db = factory.OpenDb())
+        {
+            var post = await db.Posts.SingleAsync(p => p.Id == id, Ct);
+            Assert.Equal(("Раз", "Два"), (post.Title, post.Description));
+        }
+
+        Assert.Empty(t.Errors);
+    }
+
+    [Fact]
+    public async Task SuggestionsDeclineAll()
+    {
+        int id;
+        List<int> ids;
+        await using (var db = factory.OpenDb())
+        {
+            var post = new Post { Name = "decline-all", Title = "Отклонить все", Language = "ru", Date = new DateOnly(2020, 6, 17), Draft = true, ContentMD = "Один, два, три." };
+            db.Add(post);
+            await db.SaveChangesAsync(Ct);
+            id = post.Id;
+            var suggestions = new[] { ("Один", "Раз"), ("два", "пара"), ("три", "трое"), ("четыре", "нет такого") }
+                .Select(s => new Suggestion
+                {
+                    TargetType = Suggestion.Post, TargetId = id, Kind = "correction", OldText = s.Item1, NewText = s.Item2,
+                    Batch = "browser", CreatedAt = DateTime.UtcNow
+                }).ToList();
+            db.AddRange(suggestions);
+            await db.SaveChangesAsync(Ct);
+            ids = suggestions.Select(s => s.Id).ToList();
+        }
+
+        await using var t = await OpenAsync($"/Posts/{id}/ru/");
+        var page = t.Page;
+        await Expect(page.Locator(".monaco-editor .view-lines")).ToContainTextAsync("Один");
+        var tab = page.Locator("label[for='topleveltab-Suggestions']");
+        await tab.ClickAsync();
+        ILocator Card(int index) => page.Locator($"koti-suggestions .suggestion[data-id='{ids[index]}']");
+        var declineAll = page.Locator("koti-suggestions .suggestions-decline-all");
+
+        // one is accepted before, it is left alone
+        await Card(0).Locator(".suggestion-accept").ClickAsync();
+        await Expect(Card(0)).ToHaveAttributeAsync("data-state", "accepted");
+
+        // asks first
+        var accept = false;
+        var questions = new List<string>();
+        page.Dialog += async (_, dialog) =>
+        {
+            questions.Add(dialog.Message);
+            if (accept) await dialog.AcceptAsync(); else await dialog.DismissAsync();
+        };
+        await declineAll.ClickAsync();
+        await Expect(Card(1)).ToHaveAttributeAsync("data-state", "pending");
+        Assert.Equal(["Decline all 3 pending suggestions?"], questions);
+
+        // the rest is declined, incl. the one which does not apply
+        accept = true;
+        await declineAll.ClickAsync();
+        foreach (var i in new[] { 1, 2, 3 })
+        {
+            await Expect(Card(i)).ToHaveAttributeAsync("data-state", "declined");
+        }
+        await Expect(Card(0)).ToHaveAttributeAsync("data-state", "accepted");
+        await Expect(tab).ToHaveTextAsync("Suggestions (1)");
+        await Expect(declineAll).ToBeHiddenAsync();
+        await using (var db = factory.OpenDb())
+        {
+            Assert.Equal([SuggestionStatus.Pending, SuggestionStatus.Declined, SuggestionStatus.Declined, SuggestionStatus.Declined],
+                (await db.Suggestions.Where(s => ids.Contains(s.Id)).OrderBy(s => s.Id).ToListAsync(Ct)).Select(s => s.Status));
+        }
+
+        // each can be taken back, and then there is something to decline again
+        await Card(2).Locator(".suggestion-undo").ClickAsync();
+        await Expect(Card(2)).ToHaveAttributeAsync("data-state", "pending");
+        await Expect(declineAll).ToBeVisibleAsync();
+
+        Assert.Empty(t.Errors);
+    }
+
+    [Fact]
     public async Task SuggestionsAcceptDeclineAndSave()
     {
         const string content = "Первый абзац с ашипкой.\n\nВторой абзац, поезда ходят.\n\nПовтор. Повтор.";

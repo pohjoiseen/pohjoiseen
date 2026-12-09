@@ -57,7 +57,8 @@ in the new one.  Only `ContentMD` can be changed this way, not title or other fi
 
 On the edit page, Suggestions tab shows pending ones as word diffs.  Accept replaces the text in the editor
 (as a regular edit, Ctrl-Z works) and selects it; it is recorded as accepted when the page is saved, together
-with the content.  Decline is saved right away.  A suggestion whose old text is no longer in the editor is shown
+with the content.  Decline is saved right away.  "Decline all" (asks first) declines everything
+still pending, for texts not worth fixing at all; accepted ones are left alone, and each decline can still be undone.  A suggestion whose old text is no longer in the editor is shown
 as not applicable.  Lists show the number of pending suggestions per item, `/Suggestions` lists everything
 which has any.
 

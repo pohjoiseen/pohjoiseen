@@ -68,8 +68,9 @@ export default class ContentEditorElement extends HTMLElement {
         window.addEventListener('resize', () => this.#editor.layout());
 
         document.addEventListener('keydown', (e) => {
-            // handle Ctrl-S also if the editor itself is not focused
-            if (e.ctrlKey && (e.key === 's' || e.key === 'S')) {
+            // handle Ctrl-S also if the editor itself is not focused.  By physical key: with a non-Latin keyboard
+            // layout (which is likely when typing into a field) e.key is not "s"
+            if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyS' || e.key === 's' || e.key === 'S')) {
                 document.dispatchEvent(new Event('koti-content-editor:save'));
                 e.preventDefault();
                 e.stopPropagation();
