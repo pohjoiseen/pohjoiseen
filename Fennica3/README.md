@@ -35,6 +35,11 @@ As such, it is a very simple ASP.NET MVC 10 application.  The most involved part
 converts Markdown/HTML of posts and other content for display, resolving internal links to other posts and pictures,
 among other things.  Otherwise it's pretty much just a few controllers and Razor templates.
 
+Non-breaking spaces are added by `Typography`, called at the end of `ContentFormatter`.  It goes through the text word by
+word and decides for each space if a line break is allowed there: not between a number and what it counts, not after
+abbreviations and initials, not before a number (unless a sentence begins with it), etc.  Lists of units and
+abbreviations are regexes in the end of `Typography.cs`.  Non-breaking spaces already in the text are kept.
+
 The client side of the application contained in `Client` changed a lot less since the first Fennica.  It's a simple
 handcrafted design with a single CSS file.  As mentioned beforre, Javascript is used only for galleries and the map on 
 the title page.  There is no JS framework used or needed.  There is, however, a webpack-based build process, and the

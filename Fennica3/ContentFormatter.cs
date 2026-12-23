@@ -76,7 +76,7 @@ public class ContentFormatter(HolviDbContext dbContext, PictureUpload pictureUpl
         html = document.ToString(SaveOptions.DisableFormatting)
             .Replace("<html>", "").Replace("</html>", "");
         html = FormatGalleries(html);
-        html = FormatTypography(html);
+        html = FormatTypography(html, language);
 
         return html;
     }
@@ -473,6 +473,14 @@ public class ContentFormatter(HolviDbContext dbContext, PictureUpload pictureUpl
                         break;
                     }
                     
+                    // must be linked to the original, i.e. have downsized versions.  Pictures too small for that
+                    // are wrapped in <figure> instead, and break the layout
+                    if (image.Parent?.Name != "a")
+                    {
+                        needGallery = true;
+                        break;
+                    }
+
                     // width/height must be set (they normally would be)
                     if (!Int32.TryParse(image.Attribute("width")?.Value, out var w))
                     {
@@ -580,21 +588,16 @@ public class ContentFormatter(HolviDbContext dbContext, PictureUpload pictureUpl
     /// Add some typography formatting to HTML so that it's nicer to read.
     /// </summary>
     /// <param name="html">HTML as string</param>
+    /// <param name="language">Language of the content</param>
     /// <returns>Processed HTML</returns>
-    private string FormatTypography(string html)
+    private static string FormatTypography(string html, string language)
     {
         // convert double dashes into proper long dash (adding a nbsp before it)
         // this is probably not super reliable...  Take care to not destroy IDN URLs (with "xn--"!)
         html = Regex.Replace(html, "([>\\s])--([^-<>])", "$1—$2", RegexOptions.Singleline);
         html = Regex.Replace(html, "\\s—", "\u00a0—");
         
-        // no break before various units
-        html = Regex.Replace(html, "([.0-9]+)\\s+(с|сек|мин|ч|дн\\.|лет|год\\S*|век\\S*|шт\\.|м|км|см|мм|МВт|кВт|ГВт|кг|т|тонн\\S*|л|кв\\.|куб\\.|чел\\S*|тыс\\S*|млн\\.|млрд\\.)(?!\\w)", "$1\u00a0$2");
-        html = Regex.Replace(html, "(кв\\.|куб\\.)\\s+", "$1\u00a0");
-        
-        // no break before numbers, including Roman ones
-        html = Regex.Replace(html, " ([.0-9]+\\b)", "\u00a0$1");
-        html = Regex.Replace(html, " ([IVXDCLM]+)", "\u00a0$1");
+        html = Typography.AddNonBreakingSpaces(html, language);
         
         return html;
     }

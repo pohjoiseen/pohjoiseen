@@ -152,6 +152,11 @@ hr {
     clear: both;
 }
 
+/* avoid too short last lines in prose */
+p, li, blockquote, figcaption, aside, .map-popup-description {
+    text-wrap: pretty;
+}
+
 p, ul, blockquote, .block, table, figure {
     /*max-width: 860px;
   margin: 15px auto;

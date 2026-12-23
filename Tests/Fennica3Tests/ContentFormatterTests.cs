@@ -268,6 +268,8 @@ public class ContentFormatterTests(Fennica3Factory factory) : IClassFixture<Fenn
     [InlineData("![caption](picture:1)\n![](picture:7)")]  // caption
     [InlineData("![](picture:1)\n![](picture:3)")]  // different aspect ratios
     [InlineData("![](picture:3)\n![](picture:3)")]  // vertical
+    [InlineData("![](picture:2)\n![](picture:2)")]  // too small for downsized versions
+    [InlineData("![](picture:2)\n![](picture:2)\n![](picture:2)\n![](picture:2)")]
     [InlineData("![](picture:1)\n![](picture:7)\n![](picture:1)\n![](picture:7)\n![](picture:1)")]  // more than 4
     public async Task OtherwiseGliderGalleryIsGenerated(string pictures)
     {
@@ -344,7 +346,7 @@ public class ContentFormatterTests(Fennica3Factory factory) : IClassFixture<Fenn
     [InlineData("Xa. b", "<p>Xa. b</p>\n")]
     [InlineData("x. a", "<p>x. a</p>\n")]
     [InlineData("a X. b", "<p>a\u00a0X. b</p>\n")]
-    [InlineData("a\nX. b", "<p>a\nX. b</p>\n")]
+    [InlineData("a\nX. b", "<p>a\u00a0X. b</p>\n")]
     [InlineData("*X. a*", "<p><em>X. a</em></p>\n")]
     [InlineData("# X. a", "<h1 id=\"x-a\">X. a</h1>\n")]
     [InlineData("* X. a", "<ul>\n<li>X. a</li>\n</ul>\n")]
@@ -386,18 +388,78 @@ public class ContentFormatterTests(Fennica3Factory factory) : IClassFixture<Fenn
             await Format("<https://xn--80ak6aa92e.com/>", singlePara: true));
     }
 
+    // ~ stands for a non-breaking space
     [Theory]
-    [InlineData("высота 1324 м", "высота" + Nbsp + "1324" + Nbsp + "м")]
-    [InlineData("в 1550 году", "в" + Nbsp + "1550" + Nbsp + "году")]
-    [InlineData("12,5 км", "12,5" + Nbsp + "км")]
-    [InlineData("2 кв. км", "2" + Nbsp + "кв." + Nbsp + "км")]
-    [InlineData("5 млн. человек", "5" + Nbsp + "млн. человек")]
-    [InlineData("5 мм", "5" + Nbsp + "мм")]
-    [InlineData("5 матрёшек", "5 матрёшек")]
-    [InlineData("Пётр I и Карл XII", "Пётр" + Nbsp + "I и Карл" + Nbsp + "XII")]
-    public async Task NoBreaksAroundNumbersAndUnits(string input, string expected)
+    // units and anything else counted
+    [InlineData("высота 1324 м", "высота 1324~м")]
+    [InlineData("в 1550 году", "в~1550~году")]
+    [InlineData("12,5 км и 100 км/ч", "12,5~км и~100~км/ч")]
+    [InlineData("2 кв. км", "2~кв.~км")]
+    [InlineData("5 млн. человек", "5~млн.~человек")]
+    [InlineData("нас. 7 тыс. Город", "нас.~7~тыс. Город")]
+    [InlineData("около 1500 финских солдат", "около~1500~финских солдат")]
+    [InlineData("5 матрёшек", "5~матрёшек")]
+    [InlineData("5 мм, 20 % и 70 °C", "5~мм, 20~% и~70~°C")]
+    [InlineData("30 ноября 1939 года", "30~ноября 1939~года")]
+    [InlineData("в 1920-х годах", "в~1920-х~годах")]
+    [InlineData("1941-1944 годов", "1941-1944~годов")]
+    [InlineData("1 800 000 марок", "1~800~000~марок")]
+    [InlineData("тел. +358 9 123 45", "тел. +358~9~123~45")]
+    [InlineData("2x510 МВт, дорога 2+1", "2x510~МВт, дорога~2+1")]
+    [InlineData("17 чел./кв. км", "17~чел./кв.~км")]
+    [InlineData("2 x 3 м", "2~x~3~м")]
+    // not counted
+    [InlineData("в 1918 Финляндия", "в~1918 Финляндия")]
+    [InlineData("в 1918 с Россией", "в~1918 с Россией")]
+    [InlineData("от 5 до 10 км", "от~5 до~10~км")]
+    [InlineData("трасса 4 проходит", "трасса~4 проходит")]
+    [InlineData("5 млн. в год, 5 тыс. с лишним", "5~млн. в год, 5~тыс. с лишним")]
+    [InlineData("в 1970-х нашли", "в~1970-х нашли")]
+    [InlineData("31.8.1997 открыли", "31.8.1997 открыли")]
+    // before numbers, but not in the beginning of a sentence
+    [InlineData("войну 1939", "войну~1939")]
+    [InlineData("§ 17 и № 5", "§~17 и №~5")]
+    [InlineData("Это всё. 90 км пути", "Это всё. 90~км пути")]
+    [InlineData("Да! 1653 год", "Да! 1653~год")]
+    [InlineData("в Турку, 16 км", "в Турку, 16~км")]
+    [InlineData("дорога -- 16 км", "дорога~— 16~км")]
+    // Roman numbers
+    [InlineData("Пётр I и Карл XII", "Пётр~I и Карл~XII")]
+    [InlineData("в XIX веке", "в~XIX~веке")]
+    [InlineData("конец XX в.", "конец XX~в.")]
+    [InlineData("из Inari в Imatra, Lidl", "из Inari в Imatra, Lidl")]
+    [InlineData("при Николае I. На троне", "при Николае~I. На троне")]
+    // abbreviations and initials
+    [InlineData("Турку (фин. _Turku_)", "Турку (фин.~<em>Turku</em>)")]
+    [InlineData("т. е. город и т. д.", "т.~е.~город и~т.~д.")]
+    [InlineData("до н. э.", "до~н.~э.")]
+    [InlineData("для нас. Потом", "для нас. Потом")]
+    [InlineData("вид гор. Он", "вид гор. Он")]
+    [InlineData("р. Кемийоки", "р.~Кемийоки")]
+    [InlineData("в 1918 г. Финляндия", "в~1918~г. Финляндия")]
+    [InlineData("К. Г. Маннергейм", "К.~Г.~Маннергейм")]
+    // markup
+    [InlineData("длина **5** км", "длина <strong>5</strong>~км")]
+    [InlineData("всего 5\nкм", "всего~5~км")]
+    [InlineData("код `5 км`", "код <code>5 км</code>")]
+    [InlineData("<span style=\"margin: 0 5px\">5 км</span>", "<span style=\"margin: 0 5px\">5~км</span>")]
+    [InlineData("Конец.~5 км", "Конец.~5~км")]  // already in the text, left alone
+    public async Task NonBreakingSpaces(string input, string expected)
     {
-        Assert.Equal(expected, await Format(input, singlePara: true));
+        Assert.Equal(expected.Replace("~", Nbsp), await Format(input.Replace("~", Nbsp), singlePara: true));
+    }
+
+    [Fact]
+    public async Task NonBreakingSpacesAreNotAcrossBlocks()
+    {
+        Assert.Equal($"<p>трасса</p>\n<p>4{Nbsp}км</p>\n", await Format("трасса\n\n4 км"));
+        Assert.Equal("<p>трасса<br />\n4</p>\n", await Format("трасса  \n4"));
+    }
+
+    [Fact]
+    public async Task EnglishPronounIsNotNumber()
+    {
+        Assert.Equal("then I went", await Format("then I went", "en", true));
     }
 
     // --- everything together, as in a real post
