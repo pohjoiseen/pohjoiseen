@@ -40,6 +40,14 @@ as part of this project as well, to handle previews.
 There are few comments and no docs or tests.  As I said, it is just a personal project.
 
 
+### Statistics
+
+The main page shows how many posts, articles and books there are in each language, as published/all.  "Count published"
+next to Pictures counts photos used in published posts (`Statistics/PhotoStatisticsService.cs`): images in
+texts, title pictures and pictures of geo points, each photo once.  Pictures from "Blog Pictures" and
+"Coats of Arms" folders are not my own photos and are left out.
+
+
 ### Suggestions
 
 Suggested edits to the text of posts, articles and books, for AI-assisted reviewing (typos, factual errors,

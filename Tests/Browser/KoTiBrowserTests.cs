@@ -71,6 +71,16 @@ public class KoTiBrowserTests(BrowserFixture browser, KoTiLiveFactory factory) :
     }
 
     [Fact]
+    public async Task CountPublishedPhotos()
+    {
+        await using var t = await OpenAsync("/");
+        await t.Page.Locator("#photo-statistics-button").ClickAsync();
+        await Expect(t.Page.Locator("#photo-statistics")).ToContainTextAsync("published posts");
+        await Expect(t.Page.Locator("#photo-statistics-button")).ToHaveCountAsync(0);
+        Assert.Empty(t.Errors);
+    }
+
+    [Fact]
     public async Task RenamePublishedPostAndCreateRedirect()
     {
         int id;

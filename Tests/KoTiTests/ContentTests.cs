@@ -23,10 +23,18 @@ public class ContentTests(KoTiFactory factory) : IClassFixture<KoTiFactory>
     {
         var doc = await _client.GetDocumentAsync("/");
         var text = doc.Body!.TextContent;
-        Assert.Contains("3.9", text);  // version
+        Assert.Contains("3.10", text);  // version
         Assert.Contains("test", text);  // bucket
         Assert.Equal("/ru/", doc.QuerySelector("#preview-link")!.GetAttribute("href"));
         Assert.Equal("https://fennica.pohjoiseen.fi/ru/", doc.QuerySelector("#live-link")!.GetAttribute("href"));
+
+        // published/all
+        await using var db = factory.OpenDb();
+        var published = await db.Posts.CountAsync(p => p.Language == "ru" && !p.Draft, Ct);
+        var total = await db.Posts.CountAsync(p => p.Language == "ru", Ct);
+        Assert.True(published < total);
+        Assert.Equal($"{published}/{total}", doc.QuerySelector("#posts-links a[href*='/ru'] b")!.TextContent);
+        Assert.Equal("0/0", doc.QuerySelector("#posts-links a[href*='/fi'] b")!.TextContent);
     }
 
     [Theory]

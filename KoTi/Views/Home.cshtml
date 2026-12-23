@@ -33,14 +33,16 @@
         <div class="flex flex-col gap">
             <a class="koti-btn" asp-controller="Pictures" asp-action="BrowseFolders">Browse (<b>@Model.TotalPictures</b>)</a>
             <a class="koti-btn" asp-controller="Pictures" asp-action="UploadPickFolder">Upload</a>
+            <button type="button" class="koti-btn" id="photo-statistics-button" title="Count own photos used in published posts"
+                    hx-get="@Url.Action("PhotoStatistics", "Home")" hx-swap="outerHTML" hx-disabled-elt="this">Count published</button>
         </div>
         
         <h2 class="align-right">Posts</h2>
-        <div class="flex flex-col gap">
+        <div class="flex flex-col gap" id="posts-links">
             @foreach (var language in Fennica3.Fennica3.Languages)
             {
                 <a class="koti-btn" asp-controller="Posts" asp-action="Index" asp-route-language="@language">@language
-                    (<b>@(Model.TotalPosts.ContainsKey(language) ? Model.TotalPosts[language] : 0)</b>)</a>
+                    (<b>@(Model.Posts.TryGetValue(language, out var count) ? count : new ContentCount(0, 0))</b>)</a>
             }
         </div>
 
@@ -49,7 +51,7 @@
             @foreach (var language in Fennica3.Fennica3.Languages)
             {
                 <a class="koti-btn" asp-controller="Articles" asp-action="Index" asp-route-language="@language">@language
-                    (<b>@(Model.TotalArticles.ContainsKey(language) ? Model.TotalArticles[language] : 0)</b>)</a>
+                    (<b>@(Model.Articles.TryGetValue(language, out var count) ? count : new ContentCount(0, 0))</b>)</a>
             }
         </div>
         
@@ -58,7 +60,7 @@
             @foreach (var language in Fennica3.Fennica3.Languages)
             {
                 <a class="koti-btn" asp-controller="Books" asp-action="Index" asp-route-language="@language">@language
-                    (<b>@(Model.TotalBooks.ContainsKey(language) ? Model.TotalBooks[language] : 0)</b>)</a>
+                    (<b>@(Model.Books.TryGetValue(language, out var count) ? count : new ContentCount(0, 0))</b>)</a>
             }
         </div>
         

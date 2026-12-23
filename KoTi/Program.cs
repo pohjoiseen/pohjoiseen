@@ -31,6 +31,7 @@ builder.Services.AddScoped<LJCrosspostFormatter>();
 builder.Services.AddScoped<SuggestionService>();
 builder.Services.AddScoped<RevisionService>();
 builder.Services.AddScoped<KoTi.Backlinks.BacklinkService>();
+builder.Services.AddScoped<KoTi.Statistics.PhotoStatisticsService>();
 
 var app = builder.Build();
 

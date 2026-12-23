@@ -3,6 +3,7 @@ using System.Reflection;
 using Holvi;
 using Holvi.Models;
 using KoTi.Revisions;
+using KoTi.Statistics;
 using KoTi.ViewModels;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
@@ -19,18 +20,9 @@ public class HomeController(HolviDbContext dbContext, PictureUpload pictureUploa
         return View("~/Views/Home.cshtml", new HomeViewModel
         {
             TotalPictures = await dbContext.Pictures.CountAsync(),
-            TotalPosts = await dbContext.Posts
-                .GroupBy(p => p.Language)
-                .Select(g => new { Language = g.Key, Count = g.Count() })
-                .ToDictionaryAsync(g => g.Language, g => g.Count),
-            TotalArticles = await dbContext.Articles
-                .GroupBy(p => p.Language)
-                .Select(g => new { Language = g.Key, Count = g.Count() })
-                .ToDictionaryAsync(g => g.Language, g => g.Count),
-            TotalBooks = await dbContext.Books
-                .GroupBy(p => p.Language)
-                .Select(g => new { Language = g.Key, Count = g.Count() })
-                .ToDictionaryAsync(g => g.Language, g => g.Count),
+            Posts = await CountContentAsync(dbContext.Posts),
+            Articles = await CountContentAsync(dbContext.Articles),
+            Books = await CountContentAsync(dbContext.Books),
             Version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion,
             DatabaseLastPublishedAt = dbFileInfo.LastWriteTime,
             DatabaseSize = dbFileInfo.Length,
@@ -40,6 +32,19 @@ public class HomeController(HolviDbContext dbContext, PictureUpload pictureUploa
         });
     }
     
+    private static Task<Dictionary<string, ContentCount>> CountContentAsync<T>(IQueryable<T> entities) where T : class, IContentEntity =>
+        entities
+            .GroupBy(e => e.Language)
+            .Select(g => new { Language = g.Key, Published = g.Count(e => !e.Draft), Total = g.Count() })
+            .ToDictionaryAsync(g => g.Language, g => new ContentCount(g.Published, g.Total));
+
+    /// <summary>
+    /// Number of photos used in published posts, loaded with a button on the main page.
+    /// </summary>
+    [HttpGet("PhotoStatistics")]
+    public async Task<IActionResult> PhotoStatistics([FromServices] PhotoStatisticsService photoStatistics) =>
+        PartialView("~/Views/_PhotoStatistics.cshtml", await photoStatistics.CountAsync());
+
     [HttpGet("Publish")]
     [HttpPost("Publish")]
     public async Task<IActionResult> Publish()
